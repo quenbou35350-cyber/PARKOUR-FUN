@@ -1,0 +1,1384 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>GigaParkour (prototype)</title>
+  <style>
+    :root {
+      --bg: #0c1020;
+      --panel: rgba(255,255,255,0.08);
+      --panel2: rgba(255,255,255,0.12);
+      --text: rgba(255,255,255,0.92);
+      --muted: rgba(255,255,255,0.65);
+      --good: #66ffb3;
+      --warn: #ffd36a;
+      --bad:  #ff6a6a;
+      --accent:#8fd0ff;
+      --shadow: rgba(0,0,0,0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: radial-gradient(1200px 800px at 30% 10%, #1d2a5a 0%, var(--bg) 60%, #070a14 100%);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+    }
+    #wrap { position: relative; width: 100vw; height: 100vh; }
+    canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+
+    /* UI */
+    .hud {
+      position: absolute; inset: 0;
+      pointer-events: none;
+    }
+    .topbar {
+      position: absolute; left: 12px; top: 10px;
+      display: flex; gap: 10px; align-items: center;
+      padding: 10px 12px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 14px 40px var(--shadow);
+      pointer-events: auto;
+    }
+    .pill {
+      padding: 7px 10px;
+      background: var(--panel2);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 999px;
+      font-size: 13px;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn {
+      pointer-events: auto;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0.08));
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 650;
+      font-size: 13px;
+      transition: transform 0.05s ease, filter 0.1s ease;
+      user-select: none;
+    }
+    .btn:active { transform: translateY(1px) scale(0.99); filter: brightness(1.08); }
+    .btn.secondary { font-weight: 600; opacity: 0.95; }
+    .btn.danger { border-color: rgba(255,106,106,0.35); }
+
+    .toast {
+      position: absolute;
+      left: 50%; top: 12%;
+      transform: translateX(-50%);
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.35);
+      backdrop-filter: blur(10px);
+      font-weight: 700;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: min(560px, 92vw);
+      text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0px); }
+
+    .dialog {
+      position: absolute;
+      left: 50%; bottom: 18%;
+      transform: translateX(-50%);
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(10, 12, 22, 0.55);
+      border: 1px solid rgba(255,255,255,0.15);
+      box-shadow: 0 18px 60px rgba(0,0,0,0.45);
+      backdrop-filter: blur(10px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+      max-width: min(620px, 92vw);
+      color: rgba(255,255,255,0.92);
+      font-size: 14px;
+    }
+    .dialog.show { opacity: 1; }
+
+    /* Overlays */
+    .overlay {
+      position: absolute; inset: 0;
+      background: radial-gradient(900px 650px at 50% 15%, rgba(40,80,160,0.33) 0%, rgba(0,0,0,0.65) 55%, rgba(0,0,0,0.78) 100%);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      pointer-events: auto;
+    }
+    .overlay.show { display: flex; }
+    .panel {
+      width: min(920px, 96vw);
+      max-height: min(92vh, 940px);
+      overflow: auto;
+      background: rgba(12,14,24,0.72);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 20px;
+      box-shadow: 0 24px 90px rgba(0,0,0,0.55);
+      backdrop-filter: blur(14px);
+      padding: 16px;
+    }
+    .panel h1 {
+      margin: 6px 0 10px;
+      font-size: 18px;
+      letter-spacing: 0.3px;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .lvl {
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.09);
+      padding: 10px 8px;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      transition: transform .06s ease, filter .12s ease;
+    }
+    .lvl:active { transform: translateY(1px); filter: brightness(1.06); }
+    .lvl.locked { opacity: 0.45; cursor: not-allowed; }
+    .lvl .n { font-weight: 800; font-size: 13px; }
+    .lvl .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .shop {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .item {
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.09);
+      padding: 12px;
+    }
+    .item h3 { margin: 0 0 6px; font-size: 14px; }
+    .item p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+    .item .itemRow { display:flex; gap: 10px; align-items:center; justify-content: space-between; }
+    .tag {
+      font-size: 12px;
+      color: rgba(255,255,255,0.85);
+      background: rgba(143,208,255,0.12);
+      border: 1px solid rgba(143,208,255,0.2);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    /* Mobile controls */
+    .controls {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 10px;
+      padding: 14px;
+      pointer-events: none;
+    }
+    .pad, .actions {
+      pointer-events: auto;
+      display: grid;
+      gap: 10px;
+      align-items: end;
+    }
+    .pad { grid-template-columns: repeat(3, 1fr); }
+    .actions { grid-template-columns: repeat(2, 1fr); justify-items: end; }
+    .touchBtn {
+      height: 64px;
+      border-radius: 18px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.10);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    .touchBtn:active { transform: translateY(1px) scale(0.99); filter: brightness(1.1); }
+
+    @media (hover:hover) and (pointer:fine) {
+      .controls { display: none; } /* PC clavier */
+    }
+
+    /* Tiny footer hint */
+    .hint {
+      position: absolute;
+      right: 12px;
+      top: 10px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.12);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 14px 40px var(--shadow);
+      pointer-events: none;
+      text-align: right;
+      max-width: min(360px, 46vw);
+    }
+    .hint b { color: rgba(255,255,255,0.95); }
+    .hint .k { color: rgba(255,255,255,0.80); font-size: 12.5px; }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+
+  <div class="hud">
+    <div class="topbar">
+      <div class="pill" title="Profil">
+        👤 <span id="uiUser">—</span>
+      </div>
+      <div class="pill" title="Pièces">
+        🪙 <span id="uiCoins">0</span>
+      </div>
+      <div class="pill" title="Niveau actuel">
+        🧩 <span id="uiLevel">1</span>/100
+      </div>
+      <button class="btn secondary" id="btnMenu">Menu</button>
+      <button class="btn secondary" id="btnShop">Perso & Récompenses</button>
+      <button class="btn danger" id="btnReset">Reset profil</button>
+    </div>
+
+    <div class="hint">
+      <div><b>Contrôles</b></div>
+      <div class="k">PC : ← → / A D, espace = saut, shift = dash</div>
+      <div class="k">Mobile : boutons en bas</div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <div class="dialog" id="dialog"></div>
+
+    <div class="controls" id="controls">
+      <div class="pad">
+        <div class="touchBtn" id="tLeft">⟵</div>
+        <div class="touchBtn" id="tIdle">•</div>
+        <div class="touchBtn" id="tRight">⟶</div>
+      </div>
+      <div class="actions">
+        <div class="touchBtn" id="tJump">⤒</div>
+        <div class="touchBtn" id="tDash">⚡</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN MENU -->
+  <div class="overlay show" id="ovMenu">
+    <div class="panel">
+      <div class="row">
+        <div>
+          <h1>🎪 GigaParkour (prototype “complet”)</h1>
+          <div class="muted">100 niveaux, humour, récompenses, sauvegarde par pseudo. (Tout dans un seul fichier.)</div>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <button class="btn" id="btnPlay">Jouer</button>
+          <button class="btn secondary" id="btnLevels">Niveaux</button>
+          <button class="btn secondary" id="btnOpenShop">Personnage</button>
+        </div>
+      </div>
+
+      <div class="row" style="align-items:flex-end;">
+        <div style="flex:1; min-width:260px;">
+          <div class="muted">Profil (sauvegarde locale sur l’appareil)</div>
+          <div style="display:flex; gap:10px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+            <input id="inpUser" placeholder="Ton pseudo (ex: Mehdi)" style="
+              flex:1; min-width:220px;
+              padding: 11px 12px; border-radius: 12px;
+              border: 1px solid rgba(255,255,255,0.16);
+              background: rgba(255,255,255,0.08);
+              color: rgba(255,255,255,0.92);
+              outline: none;
+            "/>
+            <button class="btn" id="btnLogin">Créer / Charger</button>
+          </div>
+          <div class="muted" style="margin-top:8px;">
+            Astuce : donne le même pseudo à tes amis (sur leur appareil) pour jouer “en parallèle”.
+          </div>
+        </div>
+        <div style="min-width:280px;">
+          <div class="muted">Dernier niveau débloqué</div>
+          <div style="font-size:28px; font-weight:900; margin-top:4px;">
+            <span id="uiUnlocked">—</span><span class="muted" style="font-size:14px;"> / 100</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="muted" style="margin-top:12px;">
+        ⚠️ Pour activer le son, clique/touche l’écran au moins une fois (restriction navigateur).
+      </div>
+    </div>
+  </div>
+
+  <!-- LEVELS -->
+  <div class="overlay" id="ovLevels">
+    <div class="panel">
+      <div class="row">
+        <div>
+          <h1>🧩 Niveaux</h1>
+          <div class="muted">Clique un niveau. Les niveaux verrouillés se débloquent en avançant.</div>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <button class="btn secondary" id="btnBackFromLevels">Retour</button>
+        </div>
+      </div>
+      <div class="grid" id="levelsGrid"></div>
+    </div>
+  </div>
+
+  <!-- SHOP / CUSTOM -->
+  <div class="overlay" id="ovShop">
+    <div class="panel">
+      <div class="row">
+        <div>
+          <h1>🎭 Personnage & Récompenses</h1>
+          <div class="muted">Achète des cosmétiques avec les pièces (🪙). Aucun achat réel.</div>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <button class="btn secondary" id="btnBackFromShop">Retour</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="pill">Équipé : <span id="uiEquipped">—</span></div>
+        <div class="pill">Capacités : <span id="uiAbilities">—</span></div>
+      </div>
+
+      <div class="shop" id="shopGrid"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- Utilities ----------
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp  = (a, b, t) => a + (b - a) * t;
+
+  function hashStr(s) {
+    // simple stable hash
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  // ---------- Audio (cartoon synth) ----------
+  let audioCtx = null;
+  let masterGain = null;
+  let musicOn = true;
+  let sfxOn = true;
+  let musicTimer = 0;
+  let musicStep = 0;
+
+  function ensureAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.18;
+    masterGain.connect(audioCtx.destination);
+  }
+
+  function beep(freq=440, dur=0.08, type="square", gain=0.25) {
+    if (!sfxOn) return;
+    ensureAudio();
+    const t0 = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.value = 0.0001;
+    o.connect(g);
+    g.connect(masterGain);
+    o.start(t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.stop(t0 + dur + 0.02);
+  }
+
+  function boing() {
+    beep(220, 0.06, "square", 0.18);
+    beep(440, 0.08, "triangle", 0.12);
+  }
+  function tromboneSad() {
+    beep(196, 0.12, "sawtooth", 0.16);
+    beep(165, 0.14, "sawtooth", 0.14);
+    beep(147, 0.16, "sawtooth", 0.12);
+  }
+  function coinSfx() {
+    beep(880, 0.05, "square", 0.16);
+    beep(1320, 0.06, "triangle", 0.11);
+  }
+  function winSfx() {
+    beep(660, 0.08, "triangle", 0.12);
+    beep(880, 0.09, "triangle", 0.13);
+    beep(990, 0.10, "triangle", 0.14);
+  }
+  function dashSfx() {
+    beep(520, 0.05, "sawtooth", 0.11);
+    beep(260, 0.06, "square", 0.08);
+  }
+
+  function musicTick(dt) {
+    if (!musicOn) return;
+    ensureAudio();
+    musicTimer += dt;
+    if (musicTimer < 0.18) return;
+    musicTimer = 0;
+
+    // goofy pentatonic-ish pattern that changes with level
+    const base = 220;
+    const scale = [0, 3, 5, 7, 10, 12, 15];
+    const step = (musicStep++) % 16;
+    const n = scale[(step + (currentLevel-1)) % scale.length];
+    const n2 = scale[(step * 2 + 1) % scale.length];
+    const f1 = base * Math.pow(2, n / 12);
+    const f2 = base * 2 * Math.pow(2, n2 / 12);
+
+    // little "cartoon" rhythm
+    if (step % 4 === 0) beep(f1, 0.09, "triangle", 0.07);
+    if (step % 4 === 2) beep(f2, 0.06, "square", 0.05);
+  }
+
+  // ---------- Save / Profile ----------
+  const SAVE_PREFIX = "gigaparkour_profile_v1:";
+  let profile = null;
+
+  const defaultProfile = (name) => ({
+    name,
+    coins: 0,
+    unlocked: 1,
+    best: Array.from({length: 100}, () => ({bestTimeMs: null, coins: 0})),
+    cosmetics: {
+      owned: { color_blue: true, hat_none: true },
+      equipped: { color: "color_blue", hat: "hat_none" }
+    }
+  });
+
+  function loadProfile(name) {
+    const key = SAVE_PREFIX + name.toLowerCase().trim();
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+  function saveProfile() {
+    if (!profile) return;
+    const key = SAVE_PREFIX + profile.name.toLowerCase().trim();
+    localStorage.setItem(key, JSON.stringify(profile));
+    updateUI();
+  }
+  function deleteProfile(name) {
+    const key = SAVE_PREFIX + name.toLowerCase().trim();
+    localStorage.removeItem(key);
+  }
+
+  // ---------- Game constants ----------
+  const W = 1280, H = 720;
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  // camera
+  let camX = 0, camY = 0;
+
+  // input
+  const keys = new Set();
+  const touch = { left:false, right:false, jump:false, dash:false };
+
+  window.addEventListener("keydown", (e) => {
+    keys.add(e.code);
+    if (["Space","ArrowUp","ArrowLeft","ArrowRight"].includes(e.code)) e.preventDefault();
+    ensureAudio();
+  }, {passive:false});
+  window.addEventListener("keyup", (e) => keys.delete(e.code));
+
+  // touch buttons
+  function bindHold(id, prop) {
+    const el = document.getElementById(id);
+    const down = (e) => { e.preventDefault(); touch[prop] = true; ensureAudio(); };
+    const up   = (e) => { e.preventDefault(); touch[prop] = false; };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("pointerleave", up);
+  }
+  bindHold("tLeft", "left");
+  bindHold("tRight", "right");
+  bindHold("tJump", "jump");
+  bindHold("tDash", "dash");
+  // middle button does nothing, just to reduce misclicks
+
+  // ---------- UI elements ----------
+  const ovMenu = document.getElementById("ovMenu");
+  const ovLevels = document.getElementById("ovLevels");
+  const ovShop = document.getElementById("ovShop");
+
+  const uiUser = document.getElementById("uiUser");
+  const uiCoins = document.getElementById("uiCoins");
+  const uiLevel = document.getElementById("uiLevel");
+  const uiUnlocked = document.getElementById("uiUnlocked");
+  const toastEl = document.getElementById("toast");
+  const dialogEl = document.getElementById("dialog");
+  const levelsGrid = document.getElementById("levelsGrid");
+  const shopGrid = document.getElementById("shopGrid");
+  const uiEquipped = document.getElementById("uiEquipped");
+  const uiAbilities = document.getElementById("uiAbilities");
+
+  function showToast(msg, color="") {
+    toastEl.textContent = msg;
+    toastEl.style.borderColor = color ? color : "rgba(255,255,255,0.16)";
+    toastEl.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove("show"), 1400);
+  }
+
+  function showDialog(msg, ms=1600) {
+    dialogEl.textContent = "💬 " + msg;
+    dialogEl.classList.add("show");
+    clearTimeout(showDialog._t);
+    showDialog._t = setTimeout(() => dialogEl.classList.remove("show"), ms);
+  }
+
+  const funnyLines = [
+    "Ok… cette plateforme bouge. MAIS POURQUOI ?",
+    "Mon coach disait ‘sauter’, pas ‘souffrir’.",
+    "Si je rate, je fais genre c’était volontaire.",
+    "Ah oui d’accord. Le sol est en savon maintenant.",
+    "Le piège était là depuis le début… C’est moi le piège.",
+    "J’ai vu des escalators plus coopératifs.",
+    "Félicitations, tu viens de découvrir la gravité 2.0.",
+    "Plot twist : le vrai boss, c’est mon pouce sur l’écran.",
+    "Je cours… donc je panique.",
+    "Je suis un athlète. Un athlète en détresse."
+  ];
+
+  function updateUI() {
+    if (!profile) {
+      uiUser.textContent = "—";
+      uiCoins.textContent = "0";
+      uiUnlocked.textContent = "—";
+      uiEquipped.textContent = "—";
+      return;
+    }
+    uiUser.textContent = profile.name;
+    uiCoins.textContent = profile.coins;
+    uiLevel.textContent = currentLevel;
+    uiUnlocked.textContent = profile.unlocked;
+    uiEquipped.textContent = `${cosmetics[profile.cosmetics.equipped.color].name} + ${cosmetics[profile.cosmetics.equipped.hat].name}`;
+    uiAbilities.textContent = abilitiesLabel();
+  }
+
+  // ---------- Cosmetics / rewards ----------
+  const cosmetics = {
+    color_blue:  { type:"color", name:"Bleu pro",  price:0,     desc:"Le look ‘je sais ce que je fais’ (mensonge).", color:"#6fb6ff" },
+    color_pink:  { type:"color", name:"Rose turbo", price:45,   desc:"Plus rose = +12% courage (non).", color:"#ff7bd6" },
+    color_green: { type:"color", name:"Vert ninja", price:70,   desc:"Discret… sauf quand tu cries.", color:"#63ff9b" },
+    color_gold:  { type:"color", name:"Or du destin", price:120, desc:"Tu brilles. Les pièges aussi.", color:"#ffd36a" },
+
+    hat_none:    { type:"hat", name:"Sans chapeau", price:0,    desc:"Aérodynamique. Enfin… presque.", icon:"" },
+    hat_baguette:{ type:"hat", name:"Baguette",     price:60,   desc:"Croûte croustillante, ego fragile.", icon:"🥖" },
+    hat_melon:   { type:"hat", name:"Casque pastèque", price:90, desc:"Protection certifiée par… personne.", icon:"🍉" },
+    hat_moust:   { type:"hat", name:"Moustache turbo", price:110, desc:"+100 charisme, -2 équilibre.", icon:"🧔‍♂️" }
+  };
+
+  function buildShop() {
+    shopGrid.innerHTML = "";
+    const entries = Object.entries(cosmetics);
+
+    for (const [id, it] of entries) {
+      const owned = !!profile?.cosmetics?.owned?.[id];
+      const equipped = profile && (profile.cosmetics.equipped[it.type] === id);
+
+      const card = document.createElement("div");
+      card.className = "item";
+      card.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <h3>${it.type === "hat" ? (it.icon ? it.icon+" " : "") : ""}${it.name}</h3>
+          <span class="tag">${it.type.toUpperCase()}</span>
+        </div>
+        <p>${it.desc}</p>
+        <div class="itemRow">
+          <div class="pill">🪙 ${it.price}</div>
+          <button class="btn ${owned ? "secondary" : ""}" data-buy="${id}">
+            ${equipped ? "Équipé" : owned ? "Équiper" : "Acheter"}
+          </button>
+        </div>
+      `;
+      const btn = card.querySelector("button");
+      btn.addEventListener("click", () => {
+        ensureAudio();
+        if (!profile) return showToast("Crée/charge un profil d’abord 😄", "rgba(255,255,255,0.2)");
+
+        const ownedNow = !!profile.cosmetics.owned[id];
+        if (!ownedNow) {
+          if (profile.coins < it.price) {
+            tromboneSad();
+            return showToast("Pas assez de pièces 🪙 (tristesse)", "rgba(255,106,106,0.45)");
+          }
+          profile.coins -= it.price;
+          profile.cosmetics.owned[id] = true;
+          coinSfx();
+          showToast("Achat réussi !", "rgba(102,255,179,0.35)");
+        }
+        // equip
+        profile.cosmetics.equipped[it.type] = id;
+        saveProfile();
+        buildShop();
+      });
+
+      shopGrid.appendChild(card);
+    }
+  }
+
+  // ---------- Level generation ----------
+  // tile size (world units)
+  const TS = 48;
+
+  // world will be built with rectangles and hazards
+  // each level seeds patterns based on level number + user hash to add variety
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return (s >>> 0) / 4294967296;
+    };
+  }
+
+  function makeLevel(level, userSeed) {
+    const seed = (hashStr(userSeed) ^ (level * 2654435761)) >>> 0;
+    const R = rng(seed);
+
+    const difficulty = clamp((level - 1) / 99, 0, 1);
+    const lengthScreens = Math.floor(4 + difficulty * 7);  // 4..11 screens
+    const worldW = lengthScreens * W;
+
+    const gravity = 2200;
+    const platforms = [];
+    const hazards = [];
+    const coins = [];
+
+    const floorY = 620;
+
+    // base floor segments with gaps
+    let x = 0;
+    while (x < worldW) {
+      const segW = lerp(460, 760, R());
+      const gapW = lerp(40, lerp(90, 260, difficulty), R());
+      platforms.push({x, y: floorY, w: segW, h: 60, kind:"floor"});
+      // hazards in gaps (spikes)
+      if (R() < lerp(0.25, 0.75, difficulty)) {
+        hazards.push({x: x + segW, y: floorY + 18, w: gapW, h: 26, type:"spikes"});
+      }
+      x += segW + gapW;
+    }
+
+    // extra floating platforms and occasional moving platforms
+    const floatCount = Math.floor(10 + difficulty * 18);
+    for (let i = 0; i < floatCount; i++) {
+      const px = lerp(240, worldW - 240, R());
+      const py = lerp(240, 540, R());
+      const pw = lerp(120, lerp(160, 260, 1-difficulty), R());
+      const ph = 20;
+      const moving = (R() < lerp(0.08, 0.22, difficulty)) && level >= 15;
+      platforms.push({
+        x: px, y: py, w: pw, h: ph,
+        kind: moving ? "moving" : "solid",
+        t: R()*Math.PI*2,
+        amp: moving ? lerp(50, 140, R()) : 0,
+        spd: moving ? lerp(0.6, 1.4, R()) : 0,
+        baseX: px
+      });
+
+      // place coins above some platforms
+      if (R() < lerp(0.45, 0.75, difficulty)) {
+        const cN = (R() < 0.25) ? 3 : 1;
+        for (let k = 0; k < cN; k++) {
+          coins.push({x: px + 20 + k*28, y: py - 26, r: 10, taken:false});
+        }
+      }
+    }
+
+    // silly bumpers (like trampolines)
+    const trampCount = Math.floor(2 + difficulty * 5);
+    for (let i = 0; i < trampCount; i++) {
+      const tx = lerp(300, worldW - 300, R());
+      platforms.push({x: tx, y: floorY - 6, w: 80, h: 12, kind:"trampoline"});
+    }
+
+    // finish zone
+    const goal = { x: worldW - 160, y: floorY - 110, w: 70, h: 110 };
+
+    // start spawn
+    const spawn = { x: 80, y: floorY - 120 };
+
+    return { level, gravity, platforms, hazards, coins, goal, spawn, worldW, floorY, seed };
+  }
+
+  // ---------- Physics / Player ----------
+  const player = {
+    x: 0, y: 0, vx: 0, vy: 0,
+    w: 34, h: 58,
+    onGround: false,
+    coyote: 0,
+    jumpsLeft: 1,
+    facing: 1,
+    dashTime: 0,
+    dashCooldown: 0,
+    wallLock: 0,
+    alive: true,
+    deaths: 0
+  };
+
+  let levelData = null;
+  let currentLevel = 1;
+  let levelStartTime = 0;
+  let levelTimeMs = 0;
+
+  function abilities() {
+    // unlock as you progress
+    const dash = currentLevel >= 10;
+    const wall = currentLevel >= 20;
+    const dbl  = currentLevel >= 35;
+    return { dash, wall, dbl };
+  }
+  function abilitiesLabel() {
+    const a = abilities();
+    return [
+      a.dash ? "Dash" : "Dash🔒",
+      a.wall ? "WallJump" : "WallJump🔒",
+      a.dbl  ? "DoubleJump" : "DoubleJump🔒"
+    ].join(" • ");
+  }
+
+  function respawn() {
+    const sp = levelData.spawn;
+    player.x = sp.x;
+    player.y = sp.y;
+    player.vx = 0; player.vy = 0;
+    player.onGround = false;
+    player.coyote = 0;
+    player.jumpsLeft = abilities().dbl ? 2 : 1;
+    player.dashTime = 0;
+    player.dashCooldown = 0;
+    player.wallLock = 0;
+    player.alive = true;
+    camX = 0; camY = 0;
+  }
+
+  function startLevel(lvl) {
+    currentLevel = clamp(lvl, 1, 100);
+    if (!profile) {
+      showToast("Crée/charge un profil pour jouer 😄");
+      ovMenu.classList.add("show");
+      ovLevels.classList.remove("show");
+      ovShop.classList.remove("show");
+      return;
+    }
+    // lock check
+    if (currentLevel > profile.unlocked) {
+      tromboneSad();
+      showToast("Niveau verrouillé 🔒", "rgba(255,106,106,0.45)");
+      return;
+    }
+    levelData = makeLevel(currentLevel, profile.name);
+    respawn();
+    levelStartTime = performance.now();
+    levelTimeMs = 0;
+    updateUI();
+    ovMenu.classList.remove("show");
+    ovLevels.classList.remove("show");
+    ovShop.classList.remove("show");
+
+    // funny line sometimes
+    if (Math.random() < 0.7) showDialog(funnyLines[(currentLevel-1) % funnyLines.length], 1600);
+  }
+
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function collidePlatforms(px, py, vx, vy) {
+    // AABB collision with platforms (solid, floor, moving, trampoline)
+    const a = { x:px, y:py, w:player.w, h:player.h };
+    let hit = null;
+
+    for (const p of levelData.platforms) {
+      // moving platform updates
+      const pRect = { x:p.x, y:p.y, w:p.w, h:p.h, kind:p.kind };
+      if (rectsOverlap(a, pRect)) {
+        hit = pRect;
+        break;
+      }
+    }
+    return hit;
+  }
+
+  function isHazard(a) {
+    for (const h of levelData.hazards) {
+      const r = { x:h.x, y:h.y, w:h.w, h:h.h };
+      if (rectsOverlap(a, r)) return true;
+    }
+    return false;
+  }
+
+  function updatePlatforms(dt) {
+    for (const p of levelData.platforms) {
+      if (p.kind === "moving") {
+        p.t += dt * p.spd;
+        p.x = p.baseX + Math.sin(p.t) * p.amp;
+      }
+    }
+  }
+
+  function killPlayer(reason="Oups") {
+    if (!player.alive) return;
+    player.alive = false;
+    player.deaths++;
+    tromboneSad();
+    showToast(reason + " 💥", "rgba(255,106,106,0.45)");
+    // pancake effect: quick respawn
+    setTimeout(() => {
+      if (!levelData) return;
+      respawn();
+      showDialog("Je… je recommence. (c’était un test)", 1300);
+    }, 360);
+  }
+
+  // ---------- Coins / rewards ----------
+  function collectCoins() {
+    const pr = { x:player.x, y:player.y, w:player.w, h:player.h };
+    let got = 0;
+    for (const c of levelData.coins) {
+      if (c.taken) continue;
+      const r = { x: c.x - c.r, y: c.y - c.r, w: c.r*2, h: c.r*2 };
+      if (rectsOverlap(pr, r)) {
+        c.taken = true;
+        got++;
+        coinSfx();
+      }
+    }
+    if (got > 0) {
+      profile.coins += got;
+      saveProfile();
+      showToast(`+${got} 🪙`, "rgba(102,255,179,0.35)");
+    }
+  }
+
+  function finishLevel() {
+    winSfx();
+    const t = performance.now() - levelStartTime;
+    levelTimeMs = Math.floor(t);
+
+    // reward: base + speed bonus
+    const difficulty = clamp((currentLevel - 1) / 99, 0, 1);
+    const baseReward = Math.floor(3 + difficulty * 7); // 3..10
+    const speedBonus = Math.floor(clamp(250000 / (levelTimeMs + 4000), 0, 6)); // 0..6
+    const reward = baseReward + speedBonus;
+
+    profile.coins += reward;
+
+    // best time
+    const idx = currentLevel - 1;
+    const best = profile.best[idx];
+    if (!best.bestTimeMs || levelTimeMs < best.bestTimeMs) best.bestTimeMs = levelTimeMs;
+    // save how many coins collected in-level (optional) - here not tracked separately
+    // unlock next
+    if (profile.unlocked < currentLevel + 1) profile.unlocked = clamp(currentLevel + 1, 1, 100);
+
+    saveProfile();
+
+    showToast(`Niveau ${currentLevel} terminé ✅ +${reward}🪙`, "rgba(102,255,179,0.35)");
+    showDialog(["Je suis un champion. Un champion fatigué.", "Ok. Là c’était propre. (presque)", "La gravité pleure. Moi aussi."][currentLevel % 3], 1700);
+
+    // auto next if possible
+    setTimeout(() => {
+      const next = currentLevel + 1;
+      if (next <= 100 && next <= profile.unlocked) startLevel(next);
+      else {
+        ovMenu.classList.add("show");
+      }
+    }, 700);
+  }
+
+  // ---------- Main update loop ----------
+  function update(dt) {
+    if (!levelData || !profile) return;
+
+    updatePlatforms(dt);
+
+    const a = abilities();
+
+    // input axes
+    const left  = keys.has("ArrowLeft") || keys.has("KeyA") || touch.left;
+    const right = keys.has("ArrowRight") || keys.has("KeyD") || touch.right;
+    const jump  = keys.has("Space") || keys.has("ArrowUp") || touch.jump;
+    const dash  = keys.has("ShiftLeft") || keys.has("ShiftRight") || touch.dash;
+
+    // movement
+    const accel = 2400;
+    const maxSpeed = 520;
+    const friction = player.onGround ? 2200 : 500;
+
+    let ax = 0;
+    if (left) ax -= 1;
+    if (right) ax += 1;
+    if (ax !== 0) player.facing = ax;
+
+    // dash
+    if (player.dashCooldown > 0) player.dashCooldown -= dt;
+    if (player.dashTime > 0) {
+      player.dashTime -= dt;
+      // keep dash velocity
+    } else {
+      // horizontal accel
+      player.vx += ax * accel * dt;
+
+      // friction
+      if (ax === 0) {
+        const f = friction * dt;
+        if (Math.abs(player.vx) <= f) player.vx = 0;
+        else player.vx -= Math.sign(player.vx) * f;
+      }
+
+      player.vx = clamp(player.vx, -maxSpeed, maxSpeed);
+
+      if (a.dash && dash && player.dashCooldown <= 0) {
+        player.dashTime = 0.12;
+        player.dashCooldown = 0.45;
+        player.vx = player.facing * 980;
+        player.vy *= 0.25;
+        dashSfx();
+        showToast("DASH ⚡", "rgba(143,208,255,0.35)");
+      }
+    }
+
+    // gravity
+    if (player.wallLock > 0) player.wallLock -= dt;
+    player.vy += levelData.gravity * dt;
+
+    // coyote time
+    if (player.onGround) player.coyote = 0.11;
+    else player.coyote = Math.max(0, player.coyote - dt);
+
+    // jump buffering (simple)
+    if (!update._jumpHeld) update._jumpHeld = false;
+    const jumpPressed = jump && !update._jumpHeld;
+    update._jumpHeld = jump;
+
+    // wall check
+    let touchingWall = false;
+    let wallDir = 0;
+
+    // move X, collide
+    let nx = player.x + player.vx * dt;
+    let ny = player.y;
+
+    // test walls by stepping
+    const steps = 2;
+    for (let i=0; i<steps; i++) {
+      const stepX = player.x + (nx - player.x) * ((i+1)/steps);
+      const hit = collidePlatforms(stepX, ny, player.vx, 0);
+      if (hit) {
+        // resolve
+        if (player.vx > 0) stepResolveX(hit.x - player.w - 0.01);
+        else if (player.vx < 0) stepResolveX(hit.x + hit.w + 0.01);
+        player.vx = 0;
+        touchingWall = true;
+        wallDir = (player.x < hit.x) ? 1 : -1;
+        break;
+      } else {
+        player.x = stepX;
+      }
+    }
+    function stepResolveX(xVal){ player.x = xVal; }
+
+    // move Y, collide
+    player.onGround = false;
+    ny = player.y + player.vy * dt;
+
+    // check Y collision
+    const hitY = collidePlatforms(player.x, ny, 0, player.vy);
+    if (hitY) {
+      if (player.vy > 0) {
+        // landing
+        player.y = hitY.y - player.h - 0.01;
+        player.vy = 0;
+        player.onGround = true;
+        player.jumpsLeft = a.dbl ? 2 : 1;
+
+        // trampoline bounce
+        if (hitY.kind === "trampoline") {
+          player.vy = -980 - (currentLevel >= 40 ? 120 : 0);
+          boing();
+          showDialog("BOING. Scientifiquement prouvé.", 900);
+        }
+
+        // moving platform carry a bit
+        if (hitY.kind === "moving") {
+          player.x += Math.cos(levelData.seed) * 0.0; // tiny (no drift), keep simple
+        }
+      } else if (player.vy < 0) {
+        // head bump
+        player.y = hitY.y + hitY.h + 0.01;
+        player.vy = 0;
+      }
+    } else {
+      player.y = ny;
+    }
+
+    // wall jump
+    if (a.wall && jumpPressed && touchingWall && !player.onGround && player.wallLock <= 0) {
+      player.vx = -wallDir * 620;
+      player.vy = -820;
+      player.wallLock = 0.12;
+      boing();
+      showToast("WALL JUMP 🧱", "rgba(143,208,255,0.35)");
+    }
+
+    // normal jump
+    if (jumpPressed) {
+      const canCoyote = player.coyote > 0;
+      if (canCoyote) {
+        player.vy = -860;
+        player.coyote = 0;
+        boing();
+      } else if (player.jumpsLeft > 0) {
+        player.vy = -820;
+        player.jumpsLeft--;
+        boing();
+      }
+    }
+
+    // hazards
+    const pr = { x:player.x, y:player.y, w:player.w, h:player.h };
+    if (isHazard(pr) || player.y > levelData.floorY + 260) {
+      killPlayer("Aïe. Le sol mord.");
+      return;
+    }
+
+    // coins
+    collectCoins();
+
+    // goal
+    if (rectsOverlap(pr, levelData.goal)) {
+      finishLevel();
+      return;
+    }
+
+    // camera follow
+    const targetX = clamp(player.x - W*0.35, 0, levelData.worldW - W);
+    camX = lerp(camX, targetX, 1 - Math.pow(0.0004, dt * 60));
+    camY = 0;
+
+    // music
+    musicTick(dt);
+  }
+
+  // ---------- Render ----------
+  function draw() {
+    // background
+    ctx.clearRect(0,0,W,H);
+
+    // parallax stripes
+    ctx.fillStyle = "rgba(255,255,255,0.03)";
+    for (let i=0;i<22;i++){
+      const x = ((i*140 - (camX*0.2)) % (W+200)) - 200;
+      ctx.fillRect(x, 0, 70, H);
+    }
+
+    if (!levelData) {
+      // idle screen
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.font = "900 44px system-ui";
+      ctx.fillText("GigaParkour", 80, 120);
+      ctx.fillStyle = "rgba(255,255,255,0.65)";
+      ctx.font = "600 18px system-ui";
+      ctx.fillText("Ouvre le menu et lance un niveau.", 82, 156);
+      return;
+    }
+
+    // world offset
+    ctx.save();
+    ctx.translate(-camX, -camY);
+
+    // platforms
+    for (const p of levelData.platforms) {
+      if (p.x + p.w < camX - 50 || p.x > camX + W + 50) continue;
+      if (p.kind === "trampoline") {
+        ctx.fillStyle = "rgba(143,208,255,0.35)";
+        roundRect(ctx, p.x, p.y, p.w, p.h, 8, true, false);
+        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        roundRect(ctx, p.x+6, p.y+2, p.w-12, p.h-4, 6, true, false);
+      } else if (p.kind === "moving") {
+        ctx.fillStyle = "rgba(255,211,106,0.25)";
+        roundRect(ctx, p.x, p.y, p.w, p.h, 10, true, false);
+        ctx.fillStyle = "rgba(255,255,255,0.10)";
+        roundRect(ctx, p.x+6, p.y+3, p.w-12, p.h-6, 8, true, false);
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.10)";
+        roundRect(ctx, p.x, p.y, p.w, p.h, 10, true, false);
+      }
+    }
+
+    // hazards (spikes)
+    for (const h of levelData.hazards) {
+      if (h.x + h.w < camX - 50 || h.x > camX + W + 50) continue;
+      ctx.fillStyle = "rgba(255,106,106,0.45)";
+      // draw triangles
+      const n = Math.max(2, Math.floor(h.w / 24));
+      const step = h.w / n;
+      for (let i=0;i<n;i++){
+        const x0 = h.x + i*step;
+        ctx.beginPath();
+        ctx.moveTo(x0, h.y + h.h);
+        ctx.lineTo(x0 + step/2, h.y);
+        ctx.lineTo(x0 + step, h.y + h.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // coins
+    for (const c of levelData.coins) {
+      if (c.taken) continue;
+      if (c.x < camX - 50 || c.x > camX + W + 50) continue;
+      ctx.beginPath();
+      ctx.fillStyle = "rgba(255,211,106,0.85)";
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI*2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.strokeStyle = "rgba(0,0,0,0.25)";
+      ctx.lineWidth = 2;
+      ctx.arc(c.x, c.y, c.r-3, 0, Math.PI*2);
+      ctx.stroke();
+    }
+
+    // goal
+    const g = levelData.goal;
+    ctx.fillStyle = "rgba(102,255,179,0.22)";
+    roundRect(ctx, g.x, g.y, g.w, g.h, 14, true, false);
+    ctx.fillStyle = "rgba(102,255,179,0.55)";
+    ctx.font = "900 22px system-ui";
+    ctx.fillText("FIN", g.x + 12, g.y + 30);
+
+    // player
+    drawPlayer();
+
+    ctx.restore();
+
+    // tiny level footer
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.font = "700 14px system-ui";
+    ctx.fillText(`Niveau ${currentLevel} • Morts: ${player.deaths}`, 16, H-16);
+  }
+
+  function drawPlayer() {
+    const col = cosmetics[profile.cosmetics.equipped.color]?.color ?? "#6fb6ff";
+    const hat = cosmetics[profile.cosmetics.equipped.hat]?.icon ?? "";
+
+    // body
+    ctx.fillStyle = col;
+    roundRect(ctx, player.x, player.y, player.w, player.h, 12, true, false);
+
+    // face
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    const eyeY = player.y + 18;
+    const eyeX = player.x + (player.facing > 0 ? 22 : 10);
+    ctx.beginPath(); ctx.arc(eyeX, eyeY, 4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(eyeX + (player.facing > 0 ? 8 : -8), eyeY, 3.2, 0, Math.PI*2); ctx.fill();
+    ctx.fillRect(player.x + 10, player.y + 34, 14, 4); // mouth
+
+    // hat icon
+    if (hat) {
+      ctx.font = "900 22px system-ui";
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.fillText(hat, player.x - 2, player.y - 2);
+    }
+
+    // dash trail
+    if (player.dashTime > 0) {
+      ctx.fillStyle = "rgba(143,208,255,0.25)";
+      roundRect(ctx, player.x - player.facing*20, player.y+10, player.w, 12, 8, true, false);
+    }
+  }
+
+  function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+    r = Math.min(r, w/2, h/2);
+    ctx.beginPath();
+    ctx.moveTo(x+r, y);
+    ctx.arcTo(x+w, y, x+w, y+h, r);
+    ctx.arcTo(x+w, y+h, x, y+h, r);
+    ctx.arcTo(x, y+h, x, y, r);
+    ctx.arcTo(x, y, x+w, y, r);
+    ctx.closePath();
+    if (fill) ctx.fill();
+    if (stroke) ctx.stroke();
+  }
+
+  // ---------- UI flows ----------
+  function showMenu() {
+    ovMenu.classList.add("show");
+    ovLevels.classList.remove("show");
+    ovShop.classList.remove("show");
+  }
+  function showLevels() {
+    buildLevelsGrid();
+    ovLevels.classList.add("show");
+    ovMenu.classList.remove("show");
+    ovShop.classList.remove("show");
+  }
+  function showShop() {
+    buildShop();
+    ovShop.classList.add("show");
+    ovMenu.classList.remove("show");
+    ovLevels.classList.remove("show");
+  }
+
+  document.getElementById("btnMenu").addEventListener("click", () => { ensureAudio(); showMenu(); });
+  document.getElementById("btnShop").addEventListener("click", () => { ensureAudio(); showShop(); });
+  document.getElementById("btnPlay").addEventListener("click", () => { ensureAudio(); if (!profile) return showToast("Choisis un pseudo 😄"); startLevel(Math.min(currentLevel, profile.unlocked)); });
+  document.getElementById("btnLevels").addEventListener("click", () => { ensureAudio(); showLevels(); });
+  document.getElementById("btnOpenShop").addEventListener("click", () => { ensureAudio(); showShop(); });
+
+  document.getElementById("btnBackFromLevels").addEventListener("click", () => { ensureAudio(); showMenu(); });
+  document.getElementById("btnBackFromShop").addEventListener("click", () => { ensureAudio(); showMenu(); });
+
+  document.getElementById("btnReset").addEventListener("click", () => {
+    ensureAudio();
+    if (!profile) return;
+    if (confirm(`Supprimer le profil "${profile.name}" ?`)) {
+      deleteProfile(profile.name);
+      profile = null;
+      levelData = null;
+      currentLevel = 1;
+      updateUI();
+      showToast("Profil supprimé 🧹");
+      showMenu();
+    }
+  });
+
+  document.getElementById("btnLogin").addEventListener("click", () => {
+    ensureAudio();
+    const name = document.getElementById("inpUser").value.trim();
+    if (!name) return showToast("Entre un pseudo 😄");
+    let p = loadProfile(name);
+    if (!p) {
+      p = defaultProfile(name);
+      const key = SAVE_PREFIX + name.toLowerCase().trim();
+      localStorage.setItem(key, JSON.stringify(p));
+      showToast("Profil créé ✅", "rgba(102,255,179,0.35)");
+    } else {
+      showToast("Profil chargé ✅", "rgba(102,255,179,0.35)");
+    }
+    profile = p;
+    currentLevel = Math.min(currentLevel, profile.unlocked);
+    updateUI();
+    buildShop();
+  });
+
+  function buildLevelsGrid() {
+    levelsGrid.innerHTML = "";
+    for (let i=1;i<=100;i++){
+      const cell = document.createElement("div");
+      const locked = !profile || i > profile.unlocked;
+      cell.className = "lvl" + (locked ? " locked" : "");
+      const best = profile?.best?.[i-1]?.bestTimeMs ?? null;
+      const tStr = best ? msToTime(best) : "—:—";
+      cell.innerHTML = `
+        <div class="n">${i}</div>
+        <div class="s">best ${tStr}</div>
+      `;
+      cell.addEventListener("click", () => {
+        ensureAudio();
+        if (locked) { tromboneSad(); showToast("Verrouillé 🔒", "rgba(255,106,106,0.45)"); return; }
+        startLevel(i);
+      });
+      levelsGrid.appendChild(cell);
+    }
+  }
+
+  function msToTime(ms) {
+    const s = Math.floor(ms/1000);
+    const m = Math.floor(s/60);
+    const r = s % 60;
+    return `${m}:${r.toString().padStart(2,"0")}`;
+  }
+
+  // ---------- Boot ----------
+  function boot() {
+    // auto-load last used profile if exists
+    const last = localStorage.getItem("gigaparkour_last_profile");
+    if (last) {
+      const p = loadProfile(last);
+      if (p) {
+        profile = p;
+        document.getElementById("inpUser").value = p.name;
+        updateUI();
+        buildShop();
+      }
+    }
+    updateUI();
+    showMenu();
+  }
+
+  // keep track of last profile
+  const _saveProfile = saveProfile;
+  saveProfile = function() {
+    if (profile) localStorage.setItem("gigaparkour_last_profile", profile.name);
+    _saveProfile();
+  };
+
+  // click anywhere enables audio
+  window.addEventListener("pointerdown", () => ensureAudio(), {once:true});
+
+  // ---------- Main loop ----------
+  let lastT = performance.now();
+  function loop(t) {
+    const dt = clamp((t - lastT) / 1000, 0, 1/15);
+    lastT = t;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(loop);
+  }
+
+  boot();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
