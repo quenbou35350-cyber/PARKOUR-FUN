@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GPS 3D temps réel</title>
+<meta name="claude:search" content="Application GPS en temps réel avec carte 3D : la position de l'appareil est suivie en direct sur une carte inclinée avec bâtiments en relief et terrain. Elle affiche la vitesse, l'altitude, la précision, le cap, la distance et la durée du trajet, avec caméra de poursuite, mode nord en haut et mode démo. Ressemble à un navigateur GPS de voiture ou à une app de suivi d'itinéraire.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9ecea,#0f1213);--card:light-dark(rgba(255,255,255,.94),rgba(18,22,24,.92));--ink:light-dark(#111416,#eef1f2);--mut:light-dark(#5b6469,#9aa4a9);--line:light-dark(#d9dedc,#2a3135);--acc:#1f6fff;--ok:#18a058;--warn:#d99a00;--err:#e5484d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.card{background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:18px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#map{position:fixed;inset:0}
+.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right{bottom:calc(env(safe-area-inset-bottom) + 4px)}
+.me{width:56px;height:56px;display:grid;place-items:center;pointer-events:none}
+.me .halo{position:absolute;width:56px;height:56px;border-radius:50%;background:rgba(31,111,255,.25);animation:pulse 2s ease-out infinite}
+.me svg{position:relative;width:38px;height:38px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
+@keyframes pulse{0%{transform:scale(.5);opacity:1}100%{transform:scale(1.6);opacity:0}}
+</style>
+<div id="map" aria-label="Carte 3D"></div>
+
+<style>
+.top{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:12px;right:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
+.pill{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;font-size:14px;font-weight:600}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mut)}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(24,160,88,.2)}
+.dot.wait{background:var(--warn);animation:blink 1s infinite}
+.dot.err{background:var(--err)}
+.dot.demo{background:var(--acc)}
+@keyframes blink{50%{opacity:.3}}
+.coords{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+</style>
+<header class="top">
+  <div class="pill card"><span id="dot" class="dot"></span><span id="status">En attente</span></div>
+  <div class="pill card coords" id="coords">—</div>
+</header>
+
+<style>
+.ctrl{position:fixed;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px}
+.ctrl button{width:52px;height:52px;border:0;display:grid;place-items:center;padding:0;font-size:11px;font-weight:600;line-height:1}
+.ctrl button svg{width:24px;height:24px}
+.ctrl button[aria-pressed=true]{background:var(--acc);color:#fff}
+.ctrl .lbl{font-family:"Barlow Condensed",sans-serif;font-size:17px;font-weight:700}
+</style>
+<nav class="ctrl" aria-label="Commandes">
+  <button class="card" id="bMode" title="Mode caméra" aria-label="Mode caméra : poursuite">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+  </button>
+  <button class="card" id="b3d" title="Vue 2D / 3D" aria-pressed="true"><span class="lbl">3D</span></button>
+  <button class="card" id="bRel" title="Relief du terrain" aria-pressed="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 20l7-11 4 6 3-4 6 9z"/></svg>
+  </button>
+  <button class="card" id="bDemo" title="Mode démo" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="card" id="bReset" title="Effacer le trajet">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+  </button>
+</nav>
+
+<style>
+.hud{position:fixed;left:12px;right:76px;bottom:calc(env(safe-area-inset-bottom) + 30px);display:flex;gap:10px;align-items:stretch;max-width:640px}
+.spd{padding:10px 18px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:120px}
+.spd .v{font-size:64px;line-height:.9}
+.spd .u{font-size:13px;color:var(--mut);font-weight:600}
+.stats{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 10px;padding:12px 14px;align-content:center}
+.stats div{display:flex;flex-direction:column}
+.stats b{font-size:24px;line-height:1.05}
+.stats span{font-size:13px;color:var(--mut)}
+.comp{display:flex;align-items:center;gap:8px}
+.comp svg{width:30px;height:30px;flex:none;transition:transform .3s}
+@media(max-width:520px){.hud{right:12px;bottom:calc(env(safe-area-inset-bottom) + 28px);flex-direction:column}.spd{flex-direction:row;gap:8px;align-items:baseline;justify-content:flex-start;padding:8px 16px}.spd .v{font-size:52px}.stats b{font-size:21px}.ctrl{top:auto;bottom:calc(env(safe-area-inset-bottom) + 220px);transform:none}}
+</style>
+<section class="hud" aria-live="polite">
+  <div class="spd card"><span class="v num" id="vSpd">0</span><span class="u">km/h</span></div>
+  <div class="stats card">
+    <div><b class="num" id="vAlt">—</b><span>Altitude</span></div>
+    <div><b class="num" id="vAcc">—</b><span>Précision</span></div>
+    <div><b class="num comp"><svg id="needle" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M15 4l4 11h-8z" fill="#e5484d"/><path d="M15 26l-4-11h8z" fill="currentColor" fill-opacity=".45"/></svg><span id="vHead">—</span></b><span>Cap</span></div>
+    <div><b class="num" id="vDist">0 m</b><span>Distance</span></div>
+    <div><b class="num" id="vTime">0:00</b><span>Durée</span></div>
+    <div><b class="num" id="vMax">0</b><span>Vit. max</span></div>
+  </div>
+</section>
+
+<style>
+.start{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:rgba(10,12,14,.35)}
+.start .card{max-width:400px;width:100%;padding:26px 24px 22px}
+.start h1{margin:0 0 6px;font:700 40px/1.05 "Barlow Condensed",sans-serif}
+.start p{margin:0 0 18px;color:var(--mut)}
+.start button{display:block;width:100%;min-height:52px;border:0;border-radius:14px;font-weight:600;font-size:17px;margin-top:10px}
+.pri{background:var(--acc);color:#fff}
+.sec{background:transparent;border:2px solid var(--line)!important}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 70px);transform:translateX(-50%);max-width:min(92vw,460px);padding:12px 16px;font-size:14px;display:none}
+.toast.on{display:block}
+</style>
+<div class="start" id="start">
+  <div class="card">
+    <h1>GPS 3D</h1>
+    <p>Ta position en direct sur une carte en relief, avec vitesse, altitude, cap et tracé du trajet.</p>
+    <button class="pri" id="sGps">Activer ma position</button>
+    <button class="sec" id="sDemo">Essayer la démo (Paris)</button>
+  </div>
+</div>
+<div class="toast card" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const OFFLINE = {version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#20262a'}}]};
+const R = 6371008.8, rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
+
+const S = {pos:null, shown:null, heading:0, shownHead:0, speed:0, max:0, alt:null, acc:null,
+  dist:0, t0:null, track:[], last:null, mode:'follow', pitch3d:true, relief:true,
+  src:null, watch:null, demo:null, offline:false, styleOk:false, grid:null, lock:null};
+
+/* ---------- géométrie ---------- */
+function hav(a,b){
+  const dLat=rad(b[1]-a[1]), dLng=rad(b[0]-a[0]);
+  const h=Math.sin(dLat/2)**2+Math.cos(rad(a[1]))*Math.cos(rad(b[1]))*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function brg(a,b){
+  const y=Math.sin(rad(b[0]-a[0]))*Math.cos(rad(b[1]));
+  const x=Math.cos(rad(a[1]))*Math.sin(rad(b[1]))-Math.sin(rad(a[1]))*Math.cos(rad(b[1]))*Math.cos(rad(b[0]-a[0]));
+  return (deg(Math.atan2(y,x))+360)%360;
+}
+function circle(c,m){
+  const pts=[];
+  for(let i=0;i<=48;i++){
+    const t=i/48*2*Math.PI;
+    pts.push([c[0]+deg(m*Math.sin(t)/(R*Math.cos(rad(c[1])))), c[1]+deg(m*Math.cos(t)/R)]);
+  }
+  return {type:'Feature',geometry:{type:'Polygon',coordinates:[pts]}};
+}
+const lineFC = coords => ({type:'Feature',geometry:{type:'LineString',coordinates:coords}});
+function gridFC(c){
+  const f=[], st=0.0008, n=40;
+  const x0=Math.round(c[0]/st)*st, y0=Math.round(c[1]/st)*st;
+  for(let i=-n;i<=n;i++){
+    f.push(lineFC([[x0+i*st,y0-n*st],[x0+i*st,y0+n*st]]));
+    f.push(lineFC([[x0-n*st,y0+i*st],[x0+n*st,y0+i*st]]));
+  }
+  return {type:'FeatureCollection',features:f};
+}
+
+/* ---------- carte ---------- */
+const map = new maplibregl.Map({container:'map', style:STYLE, center:[2.2945,48.8584], zoom:16, pitch:62, bearing:-30, maxPitch:80, attributionControl:{compact:true}});
+
+const el = document.createElement('div');
+el.className='me';
+el.innerHTML='<div class="halo"></div><svg viewBox="0 0 40 40"><path d="M20 3l13 32-13-7-13 7z" fill="#1f6fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>';
+const marker = new maplibregl.Marker({element:el, rotationAlignment:'map', pitchAlignment:'map'});
+
+function goOffline(){
+  if(S.offline || S.styleOk) return;
+  S.offline=true;
+  map.setStyle(OFFLINE);
+  toast('Le fond de carte ne peut pas se charger ici : affichage en grille. Ouvre le fichier dans Chrome ou Safari pour la vraie carte 3D.', 8000);
+}
+setTimeout(()=>{ if(!S.styleOk) goOffline(); }, 7000);
+map.on('error', ()=>{ if(!S.styleOk) goOffline(); });
+
+map.on('style.load', ()=>{
+  const st=map.getStyle();
+  if(!S.offline) S.styleOk=true;
+  const firstSym=(st.layers.find(l=>l.type==='symbol')||{}).id;
+
+  if(S.offline){
+    map.addSource('grid',{type:'geojson',data:gridFC(S.shown||map.getCenter().toArray())});
+    map.addLayer({id:'grid',type:'line',source:'grid',paint:{'line-color':'#56656c','line-width':1.5}});
+  } else {
+    if(st.sources.openmaptiles && !map.getLayer('building-3d')){
+      map.addLayer({id:'b3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,
+        paint:{'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],10],0,'#d8d4cc',40,'#c3c9d1',120,'#9fb0c4'],
+          'fill-extrusion-height':['coalesce',['get','render_height'],10],
+          'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':.88}}, firstSym);
+    }
+    map.addSource('dem',{type:'raster-dem',tiles:[DEM],encoding:'terrarium',tileSize:256,maxzoom:14});
+    applyRelief();
+    try{ map.setSky({'sky-color':'#7db3ea','horizon-color':'#e3eef7','fog-color':'#f2f5f8','sky-horizon-blend':.6,'horizon-fog-blend':.7,'fog-ground-blend':.5}); }catch(e){}
+  }
+
+  map.addSource('acc',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({id:'acc',type:'fill',source:'acc',paint:{'fill-color':'#1f6fff','fill-opacity':.12}}, firstSym);
+  map.addSource('track',{type:'geojson',data:lineFC(S.track)});
+  map.addLayer({id:'track-glow',type:'line',source:'track',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':10,'line-opacity':.85}}, firstSym);
+  map.addLayer({id:'track',type:'line',source:'track',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#1f6fff','line-width':5}}, firstSym);
+  updateLayers();
+});
+
+function applyRelief(){
+  if(S.offline || !map.getSource('dem')) return;
+  map.setTerrain(S.relief ? {source:'dem',exaggeration:1.3} : null);
+}
+function updateLayers(){
+  if(!map.isStyleLoaded()) return;
+  map.getSource('track')?.setData(lineFC(S.track));
+  if(S.pos && S.acc) map.getSource('acc')?.setData(circle(S.pos, S.acc));
+  if(S.offline && S.pos){
+    if(!S.grid || hav(S.grid,S.pos)>1500){ S.grid=[...S.pos]; map.getSource('grid')?.setData(gridFC(S.pos)); }
+  }
+}
+
+/* ---------- positions ---------- */
+function onFix(lng,lat,o){
+  const p=[lng,lat], t=o.t||Date.now();
+  if(!S.t0) S.t0=t;
+  let comp=null;
+  if(S.last){
+    const d=hav(S.last.p,p), dt=(t-S.last.t)/1000;
+    if(dt>0) comp=d/dt;
+    const noise=Math.max(3,(o.acc||10)*0.5);
+    if(d>noise){
+      S.dist+=d;
+      if(o.heading==null || isNaN(o.heading)) S.heading=brg(S.last.p,p);
+      S.track.push(p);
+      S.last={p,t};
+    }
+  } else { S.track.push(p); S.last={p,t}; }
+  if(o.heading!=null && !isNaN(o.heading) && (o.speed||0)>0.5) S.heading=o.heading;
+  S.speed = (o.speed!=null && o.speed>=0) ? o.speed : (comp||0);
+  S.max=Math.max(S.max,S.speed);
+  S.alt=o.alt; S.acc=o.acc;
+  const first=!S.pos;
+  S.pos=p;
+  if(first){ S.shown=[...p]; marker.setLngLat(p).addTo(map); map.jumpTo({center:p, zoom:17}); setMode('follow'); }
+  render(); updateLayers();
+}
+
+function render(){
+  const kmh=S.speed*3.6;
+  $('vSpd').textContent = kmh<10 ? kmh.toFixed(1).replace('.',',') : Math.round(kmh);
+  $('vMax').textContent = Math.round(S.max*3.6);
+  $('vAlt').textContent = S.alt!=null ? Math.round(S.alt)+' m' : '—';
+  $('vAcc').textContent = S.acc!=null ? '±'+Math.round(S.acc)+' m' : '—';
+  const dirs=['N','NE','E','SE','S','SO','O','NO'];
+  $('vHead').textContent = dirs[Math.round(S.heading/45)%8]+' '+Math.round(S.heading)+'°';
+  $('needle').style.transform='rotate('+S.heading+'deg)';
+  $('vDist').textContent = S.dist<1000 ? Math.round(S.dist)+' m' : (S.dist/1000).toFixed(2).replace('.',',')+' km';
+  if(S.pos) $('coords').textContent = S.pos[1].toFixed(5)+', '+S.pos[0].toFixed(5);
+}
+setInterval(()=>{
+  if(!S.t0) return;
+  const s=Math.floor((Date.now()-S.t0)/1000), h=Math.floor(s/3600), m=Math.floor(s/60)%60, x=s%60;
+  $('vTime').textContent=(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');
+},1000);
+
+/* ---------- animation fluide ---------- */
+function tick(){
+  if(S.pos && S.shown){
+    S.shown[0]+=(S.pos[0]-S.shown[0])*0.08;
+    S.shown[1]+=(S.pos[1]-S.shown[1])*0.08;
+    const dh=((S.heading-S.shownHead+540)%360)-180;
+    S.shownHead=(S.shownHead+dh*0.08+360)%360;
+    marker.setLngLat(S.shown).setRotation(S.shownHead);
+    if(S.mode!=='free' && !map.isMoving()) map.jumpTo({center:S.shown, bearing:S.mode==='follow'?S.shownHead:0});
+    else if(S.mode!=='free' && map.isMoving() && !S.easing) map.setCenter(S.shown);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- modes caméra ---------- */
+function setMode(m){
+  S.mode=m;
+  const b=$('bMode');
+  b.setAttribute('aria-pressed', m!=='free');
+  b.setAttribute('aria-label','Mode caméra : '+({follow:'poursuite',north:'nord en haut',free:'libre'})[m]);
+  const h=map.getContainer().clientHeight;
+  map.setPadding(m==='follow' && S.pitch3d ? {top:h*0.22,bottom:0,left:0,right:0} : {top:0,bottom:0,left:0,right:0});
+  if(m!=='free'){
+    toast(m==='follow' ? 'Caméra de poursuite' : 'Nord en haut', 1400);
+    if(S.shown){ S.easing=true; map.easeTo({center:S.shown, bearing:m==='follow'?S.shownHead:0, duration:600}); setTimeout(()=>S.easing=false,650); }
+  }
+}
+map.on('dragstart', e=>{ if(e.originalEvent && S.mode!=='free') setMode('free'); });
+$('bMode').onclick=()=> setMode(S.mode==='follow' ? 'north' : 'follow');
+
+$('b3d').onclick=()=>{
+  S.pitch3d=!S.pitch3d;
+  $('b3d').setAttribute('aria-pressed',S.pitch3d);
+  $('b3d').querySelector('.lbl').textContent=S.pitch3d?'3D':'2D';
+  map.easeTo({pitch:S.pitch3d?62:0, duration:700});
+  setMode(S.mode);
+};
+$('bRel').onclick=()=>{
+  S.relief=!S.relief;
+  $('bRel').setAttribute('aria-pressed',S.relief);
+  applyRelief();
+  toast(S.relief?'Relief activé':'Relief désactivé',1400);
+};
+$('bReset').onclick=()=>{
+  S.dist=0; S.max=0; S.t0=S.pos?Date.now():null; S.track=S.pos?[S.pos]:[];
+  $('vTime').textContent='0:00'; render(); updateLayers(); toast('Trajet effacé',1400);
+};
+
+/* ---------- statut / messages ---------- */
+function status(kind,txt){ $('dot').className='dot '+kind; $('status').textContent=txt; }
+let tt;
+function toast(txt,ms){ const t=$('toast'); t.textContent=txt; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'),ms||3000); }
+async function keepAwake(){ try{ S.lock=await navigator.wakeLock?.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && S.src) keepAwake(); });
+
+/* ---------- GPS réel ---------- */
+function startGPS(){
+  stopDemo();
+  if(!('geolocation' in navigator)){ status('err','Géolocalisation indisponible'); return; }
+  status('wait','Recherche du signal…');
+  S.src='gps';
+  S.watch=navigator.geolocation.watchPosition(p=>{
+    if(S.src!=='gps') return;
+    const c=p.coords;
+    status('ok', 'GPS actif');
+    onFix(c.longitude,c.latitude,{alt:c.altitude,acc:c.accuracy,speed:c.speed,heading:c.heading,t:p.timestamp});
+  }, e=>{
+    if(S.src!=='gps') return;
+    status('err', e.code===1 ? 'Position refusée' : 'Signal GPS introuvable');
+    toast(e.code===1 ? "L'accès à la position est bloqué. Autorise-le dans les réglages du navigateur, ou lance la démo ▶." : 'Pas de signal pour le moment, nouvel essai en cours…', 6000);
+  }, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
+}
+function stopGPS(){ if(S.watch!=null){ navigator.geolocation.clearWatch(S.watch); S.watch=null; } }
+
+/* ---------- démo : boucle le long de la Seine ---------- */
+const ROUTE=[[2.2928,48.8598],[2.2950,48.8606],[2.2972,48.8613],[2.2992,48.8619],[2.3010,48.8624],[2.3016,48.8641],[2.2998,48.8637],[2.2980,48.8632],[2.2958,48.8627],[2.2940,48.8622],[2.2915,48.8620],[2.2896,48.8618],[2.2912,48.8608],[2.2928,48.8598]];
+function startDemo(){
+  stopGPS(); stopDemo();
+  S.src='demo'; S.pos=null; S.last=null; S.track=[]; S.dist=0; S.max=0; S.t0=null;
+  status('demo','Démo · trajet simulé à Paris');
+  $('bDemo').setAttribute('aria-pressed','true');
+  let seg=0, off=0, v=11;
+  const step=()=>{
+    v=Math.max(4,Math.min(16,v+(Math.random()-.5)*2));
+    let move=v;
+    while(move>0){
+      const a=ROUTE[seg], b=ROUTE[(seg+1)%ROUTE.length], L=hav(a,b);
+      if(off+move<L){ off+=move; move=0; }
+      else { move-=L-off; off=0; seg=(seg+1)%(ROUTE.length-1); }
+    }
+    const a=ROUTE[seg], b=ROUTE[seg+1], f=off/hav(a,b);
+    const p=[a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];
+    onFix(p[0],p[1],{alt:34+Math.random()*2,acc:4+Math.random()*3,speed:v,heading:brg(a,b),t:Date.now()});
+  };
+  step(); S.demo=setInterval(step,1000);
+}
+function stopDemo(){ if(S.demo){ clearInterval(S.demo); S.demo=null; } $('bDemo').setAttribute('aria-pressed','false'); }
+$('bDemo').onclick=()=>{
+  if(S.src==='demo'){ stopDemo(); S.pos=null; S.last=null; S.track=[]; startGPS(); }
+  else startDemo();
+};
+
+/* ---------- démarrage ---------- */
+$('sGps').onclick=()=>{ $('start').remove(); keepAwake(); startGPS(); };
+$('sDemo').onclick=()=>{ $('start').remove(); keepAwake(); startDemo(); };
+render();
+}
+</script>
+</body>
+</html>
